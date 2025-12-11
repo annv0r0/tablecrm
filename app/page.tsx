@@ -62,6 +62,28 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-background p-4">
       <div className="max-w-2xl mx-auto space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="token">Токен</Label>
+          <Input
+            id="token"
+            type="text"
+            value={token}
+            onChange={(e) => {
+              setToken(e.target.value);
+              if (e.target.value.trim()) {
+                localStorage.setItem("tablecrm_token", e.target.value);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                handleAuthorize();
+              }
+            }}
+          />
+        </div>
+        <Button onClick={handleAuthorize} className="w-full">
+          Продолжить
+        </Button>
         <OrderForm token={token} />
       </div>
     </div>

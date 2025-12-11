@@ -271,17 +271,16 @@ export function OrderForm({ token }: OrderFormProps) {
   return (
     <div className="space-y-4">
       {success && (
-        <div className="p-4 bg-green-50 border-2 border-green-500 rounded-md flex items-center justify-between shadow-sm">
-          <div className="flex items-center gap-2">
-            <Check className="h-5 w-5 text-green-600 shrink-0" />
-            <p className="text-sm font-medium text-green-800">{success}</p>
+        <div className="p-4 bg-green-600 rounded-md flex items-center justify-between shadow-md">
+          <div className="flex items-center gap-3">
+            <Check className="h-5 w-5 text-white shrink-0" />
+            <p className="text-sm font-medium text-white">{success}</p>
           </div>
           <button
             onClick={() => {
-              console.log("Closing success banner");
               setSuccess(null);
             }}
-            className="text-green-600 hover:text-green-800 shrink-0 ml-2"
+            className="text-white hover:text-green-100 shrink-0 ml-2 transition-colors"
             aria-label="Закрыть"
           >
             <X className="h-4 w-4" />
