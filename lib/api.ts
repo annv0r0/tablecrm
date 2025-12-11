@@ -1,4 +1,7 @@
 const API_BASE_URL = "https://app.tablecrm.com/api/v1";
+// Always use proxy to avoid CORS issues (both localhost and production)
+// The API server redirects HTTPS to HTTP which breaks CORS preflight
+const USE_PROXY = true;
 
 export interface Contragent {
   id: number;
@@ -99,11 +102,59 @@ class TableCRMAPI {
       });
     }
 
-    const response = await fetch(`${API_BASE_URL}${endpoint}?${queryParams.toString()}`);
-    if (!response.ok) {
-      throw new Error(`API Error: ${response.statusText}`);
+    let url: string;
+    let fetchOptions: RequestInit;
+
+    if (USE_PROXY) {
+      // Use Next.js API proxy to avoid CORS issues
+      const proxyParams = new URLSearchParams();
+      proxyParams.append('endpoint', endpoint);
+      proxyParams.append('token', this.token);
+      if (params) {
+        Object.entries(params).forEach(([key, value]) => {
+          if (value !== undefined && value !== null) {
+            proxyParams.append(key, String(value));
+          }
+        });
+      }
+      url = `/api/proxy?${proxyParams.toString()}`;
+      fetchOptions = {
+        method: 'GET',
+        headers: {
+          'Accept': 'application/json',
+        },
+        cache: 'no-store',
+      };
+    } else {
+      // Direct API call (for local development)
+      url = `${API_BASE_URL}${endpoint}?${queryParams.toString()}`;
+      fetchOptions = {
+        method: 'GET',
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+        mode: 'cors',
+        credentials: 'omit',
+        cache: 'no-store',
+      };
     }
-    return response.json();
+    
+    try {
+      const response = await fetch(url, fetchOptions);
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ error: response.statusText }));
+        throw new Error(`API Error: ${response.status} ${response.statusText} - ${errorData.error || ''}`);
+      }
+      
+      return response.json();
+    } catch (error) {
+      if (error instanceof TypeError && error.message.includes('fetch')) {
+        throw new Error(`Network error: Unable to reach API. Please check your connection and CORS settings.`);
+      }
+      throw error;
+    }
   }
 
   async getContragents(params?: { name?: string; limit?: number; offset?: number }): Promise<Contragent[]> {
@@ -153,20 +204,50 @@ class TableCRMAPI {
   }
 
   async createSale(payload: CreateSalePayload): Promise<CreateSaleResponse> {
-    const url = `${API_BASE_URL}/docs_sales/?token=${this.token}`;
+    // The API might expect the payload structure differently
+    // Try sending as-is first, but log for debugging
     const requestBody = JSON.stringify(payload);
+    
+    let url: string;
+    let fetchOptions: RequestInit;
+
+    if (USE_PROXY) {
+      // Use Next.js API proxy to avoid CORS issues
+      const proxyParams = new URLSearchParams();
+      proxyParams.append('endpoint', '/docs_sales/');
+      proxyParams.append('token', this.token);
+      url = `/api/proxy?${proxyParams.toString()}`;
+      fetchOptions = {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+        },
+        body: requestBody,
+        cache: 'no-store',
+      };
+    } else {
+      // Direct API call (for local development)
+      url = `${API_BASE_URL}/docs_sales/?token=${this.token}`;
+      fetchOptions = {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+        },
+        mode: 'cors',
+        credentials: 'omit',
+        cache: 'no-store',
+        body: requestBody,
+      };
+    }
     
     console.log("POST Request URL:", url);
     console.log("POST Request Payload:", payload);
     console.log("POST Request Body (stringified):", requestBody);
+    console.log("POST Request Body (parsed back):", JSON.parse(requestBody));
 
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: requestBody,
-    });
+    const response = await fetch(url, fetchOptions);
 
     console.log("POST Response Status:", response.status, response.statusText);
 
@@ -181,6 +262,17 @@ class TableCRMAPI {
         try {
           errorDetails = JSON.parse(errorText);
           console.error("POST Error Response (parsed):", errorDetails);
+          
+          // Handle double-encoded errors from proxy
+          if (errorDetails.error && typeof errorDetails.error === 'string') {
+            try {
+              const innerError = JSON.parse(errorDetails.error);
+              errorDetails = innerError;
+              console.error("POST Error Response (double-parsed):", errorDetails);
+            } catch {
+              // Not double-encoded, use as is
+            }
+          }
         } catch {
           // If not JSON, use as text
           errorDetails = errorText;
@@ -191,9 +283,18 @@ class TableCRMAPI {
           if (typeof errorDetails === 'object') {
             // Try to get a readable error message
             if (errorDetails.detail) {
-              errorMessage = typeof errorDetails.detail === 'string' 
-                ? errorDetails.detail 
-                : JSON.stringify(errorDetails.detail);
+              if (Array.isArray(errorDetails.detail)) {
+                // Handle validation errors array
+                const validationErrors = errorDetails.detail.map((err: any) => {
+                  const loc = err.loc ? err.loc.join('.') : 'unknown';
+                  return `${loc}: ${err.msg || err.message || JSON.stringify(err)}`;
+                }).join('; ');
+                errorMessage = `Validation errors: ${validationErrors}`;
+              } else if (typeof errorDetails.detail === 'string') {
+                errorMessage = errorDetails.detail;
+              } else {
+                errorMessage = JSON.stringify(errorDetails.detail);
+              }
             } else if (errorDetails.message) {
               errorMessage = typeof errorDetails.message === 'string'
                 ? errorDetails.message
